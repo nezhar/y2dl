@@ -1,9 +1,77 @@
-while read p; do
-  youtube-dl "$p" -f mp4 --output "%(title)s.%(ext)s"
-done <"download-list.txt"
+#!/bin/bash
 
-for i in *.mp4;
-  do name=`echo $i | cut -d'.' -f1`;
-  ffmpeg -i "$i" "songs/${name}.mp3";
-  rm "$i"
+set -euo pipefail
+
+# Create output and tmp directories if they don't exist
+mkdir -p output tmp
+
+# Check if yt-dlp is installed
+if ! command -v yt-dlp &> /dev/null; then
+    echo "Error: yt-dlp is not installed. Please install it first."
+    echo "Run: sudo apt install yt-dlp"
+    echo "Or: pip install yt-dlp"
+    exit 1
+fi
+
+# Check if ffmpeg is installed
+if ! command -v ffmpeg &> /dev/null; then
+    echo "Error: ffmpeg is not installed. Please install it first."
+    echo "Run: sudo apt install ffmpeg"
+    exit 1
+fi
+
+# Check if input.txt exists, if not create from example
+if [ ! -f "input.txt" ]; then
+    if [ -f "input.txt.example" ]; then
+        echo "input.txt not found. Creating from example file..."
+        cp input.txt.example input.txt
+        echo "Please edit input.txt and add your video URLs, then run the script again."
+        exit 0
+    else
+        echo "Error: input.txt not found and no example file available"
+        echo "Please create input.txt with video URLs (one per line)"
+        exit 1
+    fi
+fi
+
+# Check if input.txt has content
+if ! grep -q "^[^#]" input.txt 2>/dev/null; then
+    echo "Error: input.txt is empty or contains only comments"
+    echo "Please add at least one video URL to input.txt"
+    exit 1
+fi
+
+echo "Starting downloads..."
+
+# Download videos using yt-dlp
+while IFS= read -r url; do
+    # Skip empty lines and comments
+    [[ -z "$url" || "$url" =~ ^# ]] && continue
+
+    echo "Downloading: $url"
+    yt-dlp "$url" -f "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best" \
+        --output "tmp/%(title)s.%(ext)s" || {
+        echo "Warning: Failed to download $url"
+        continue
+    }
+done < "input.txt"
+
+echo "Converting to MP3..."
+
+# Convert downloaded videos to MP3
+shopt -s nullglob
+for video in tmp/*.mp4 tmp/*.mkv tmp/*.webm; do
+    [ -e "$video" ] || continue
+
+    filename=$(basename "$video")
+    name="${filename%.*}"
+    echo "Converting: $filename -> output/${name}.mp3"
+
+    ffmpeg -i "$video" -vn -ar 44100 -ac 2 -b:a 192k "output/${name}.mp3" -y 2>&1 | grep -v "^ffmpeg version" | grep -v "^configuration:" | grep -v "^lib" || {
+        echo "Warning: Failed to convert $video"
+        continue
+    }
 done
+shopt -u nullglob
+
+echo "Done! MP3 files are in the 'output' directory."
