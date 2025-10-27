@@ -1,1 +1,11 @@
-songs/*
+# Python virtual environment
+venv/
+
+# Output directory
+output/
+
+# Temporary downloaded videos
+tmp/
+
+# User's input list
+input.txt
